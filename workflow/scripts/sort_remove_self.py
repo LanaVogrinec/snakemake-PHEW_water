@@ -36,6 +36,13 @@ def main():
 
             a, b = sorted([q, s])
 
+            # If the original query is the second name (b), swap query/subject
+            # IDs and their coordinates so that qstart/qend always belong to a
+            # and sstart/send always belong to b
+            if q != a and len(parts) >= 8:
+                parts[0], parts[1] = parts[1], parts[0]
+                parts[4], parts[5], parts[6], parts[7] = parts[6], parts[7], parts[4], parts[5]
+
             records.append((a, b, parts))
 
     log(f"Total valid pairs collected: {len(records)}")

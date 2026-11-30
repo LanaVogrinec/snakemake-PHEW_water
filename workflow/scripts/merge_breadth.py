@@ -26,7 +26,8 @@ def main():
     for f in args.breadth_files:
         sample = get_sample_name(f)
 
-        df = pd.read_csv(f, sep="\t", header=None, names=["rep_contig", sample])
+        # the breadth files have a header line, so it is skipped (header=0) and replaced by names
+        df = pd.read_csv(f, sep="\t", header=0, names=["rep_contig", sample])
         df = df.set_index("rep_contig")
 
         dfs.append(df)

@@ -9,7 +9,7 @@ dependencies:
   - coverm>=0.6
   - pigz
   - pandas
-  - bbmap
+  - bbmap=35.52
   - biopython=1.81
   - pysam
   - seqkit

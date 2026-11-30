@@ -4,6 +4,10 @@ import argparse
 import pandas as pd
 
 
+# Columns of the representatives table that are copied into the count tables
+KEEP_COLS = ["rep_contig", "cluster_id", "rep_contig_length", "singleton"]
+
+
 def parse_args():
     p = argparse.ArgumentParser()
 
@@ -63,6 +67,15 @@ def main():
 
     reps = pd.read_csv(args.viral_reps, sep="\t")
     reps["rep_contig"] = reps["rep_contig"].astype(str).str.strip()
+
+    # Keep only the columns needed downstream. The other columns of the
+    # representatives table (contig_id, cluster_size, taxonomy, ...) stay in
+    # that table and are not copied into the count tables.
+    missing = {"rep_contig", "rep_contig_length"} - set(reps.columns)
+    if missing:
+        raise ValueError(f"Representatives table is missing column(s): {sorted(missing)}")
+    keep = [c for c in KEEP_COLS if c in reps.columns]
+    reps = reps[keep]
     base = reps.set_index("rep_contig")
 
     if args.mode == "samples":

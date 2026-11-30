@@ -19,8 +19,21 @@ def log(msg):
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
 
 
+# Columns of the representatives table that are NOT samples (left untouched)
+NON_SAMPLE_COLS = {
+    "rep_contig",
+    "cluster_id",
+    "rep_contig_length",
+    "singleton",
+}
+
+
 def ensure_int(df):
-    return df.apply(pd.to_numeric, errors="coerce").fillna(0).astype(int)
+    """Convert only the sample columns to integers; leave the other columns as they are."""
+    out = df.copy()
+    cols = [c for c in out.columns if c not in NON_SAMPLE_COLS]
+    out[cols] = out[cols].apply(pd.to_numeric, errors="coerce").fillna(0).astype(int)
+    return out
 
 
 def apply_carryover(samples_df, carry_df, mapping_df):

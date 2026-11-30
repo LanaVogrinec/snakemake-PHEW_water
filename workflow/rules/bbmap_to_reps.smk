@@ -2,7 +2,7 @@ rule bbmap_to_reps:
     input:
         r1  = RESULTS_DIR + "/{sample_ID}/02_{sample_ID}_trim_primera_1_paired.fq.gz",
         r2  = RESULTS_DIR + "/{sample_ID}/02_{sample_ID}_trim_primera_2_paired.fq.gz",
-        ref = RESULTS_DIR + "/merged/cluster_representatives_filtered_length.fasta"
+        ref = RESULTS_DIR + "/merged/cluster_representatives.fasta"
     output:
         bam   = temp(RESULTS_DIR + "/{sample_ID}/07_{sample_ID}_bbmap_reps.bam"),
         bai   = temp(RESULTS_DIR + "/{sample_ID}/07_{sample_ID}_bbmap_reps.bam.bai"),
@@ -12,9 +12,11 @@ rule bbmap_to_reps:
     conda:
         "../envs/mapping_env.yaml"
     threads: 20
+
     shell:
         r"""
         bbmap.sh \
+            -Xmx50g -Xms50g \
             nodisk=t \
             in={input.r1} in2={input.r2} \
             ref={input.ref} \

@@ -23,15 +23,16 @@ def log(msg):
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
 
 
+def strip_cluster_suffix(rep_id):
+    return rep_id.split("_cluster_")[0]
+
+
 def main():
     args = parse_args()
     log(f"Minimum length cutoff: {args.min_len} nt")
 
     reps_df = pd.read_csv(args.reps_tsv, sep="\t")
 
-    # ----------------------------
-    # REMOVE UNNECESSARY COLUMN
-    # ----------------------------
     if "contig_id" in reps_df.columns:
         reps_df = reps_df.drop(columns=["contig_id"])
 
@@ -49,12 +50,14 @@ def main():
 
     log(f"Representatives kept after length filter: {len(keep_df)}")
 
+    keep_df[id_col] = keep_df[id_col].astype(str).apply(strip_cluster_suffix)
     keep_df.to_csv(args.out_tsv, sep="\t", index=False)
 
     with open(args.out_fasta, "w") as out_fa:
         for rec in SeqIO.parse(args.reps_fasta, "fasta"):
-            rec_id_base = rec.id.split("_cluster_")[0]
-            if rec_id_base in keep_ids:
+            if rec.id in keep_ids:
+                rec.id = strip_cluster_suffix(rec.id)
+                rec.description = ""
                 SeqIO.write(rec, out_fa, "fasta")
 
     total_reps = len(keep_df)

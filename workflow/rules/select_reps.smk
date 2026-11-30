@@ -1,7 +1,8 @@
 rule select_reps:
     input:
-        fasta    = RESULTS_DIR + "/merged/viral_contigs.fasta",
-        clusters = RESULTS_DIR + "/merged/clusters_non-hybrid.tsv"
+        fasta    = RESULTS_DIR + "/merged/viral_contigs_filtered_length.fasta",
+        clusters = RESULTS_DIR + "/merged/clusters_non-hybrid.tsv",
+        taxonomy = RESULTS_DIR + "/merged/clusters_with_taxonomy.tsv"
     output:
         reps_fasta = RESULTS_DIR + "/merged/cluster_representatives.fasta",
         reps_tsv   = RESULTS_DIR + "/merged/cluster_representatives_list.tsv",
@@ -16,6 +17,7 @@ rule select_reps:
         python workflow/scripts/select_reps.py \
           --fasta {input.fasta} \
           --clusters {input.clusters} \
+          --taxonomy {input.taxonomy} \
           --reps-fasta {output.reps_fasta} \
           --reps-tsv {output.reps_tsv} \
           --stats {output.stats} \

@@ -1,6 +1,6 @@
 rule clustering:
     input:
-        fasta = RESULTS_DIR + "/merged/viral_contigs.fasta",
+        fasta = RESULTS_DIR + "/merged/viral_contigs_filtered_length.fasta",
         edges = RESULTS_DIR + "/merged/edges_filtered.tsv"
     output:
         clusters = RESULTS_DIR + "/merged/clusters.tsv",

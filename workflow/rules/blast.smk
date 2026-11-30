@@ -1,6 +1,6 @@
 rule blast:
     input:
-        f = RESULTS_DIR + "/merged/viral_contigs.fasta"
+        f = RESULTS_DIR + "/merged/viral_contigs_filtered_length.fasta"
     output:
         db = temp(RESULTS_DIR + "/merged/blastdb.nhr"),
         t = RESULTS_DIR + "/merged/blastn_pairs.tsv"

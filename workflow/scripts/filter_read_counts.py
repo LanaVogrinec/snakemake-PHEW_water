@@ -21,13 +21,17 @@ def log(msg):
     print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
 
 
+# Columns of the representatives table that are NOT samples
+NON_SAMPLE_COLS = {
+    "rep_contig",
+    "cluster_id",
+    "rep_contig_length",
+    "singleton",
+}
+
+
 def get_readcount_cols(df):
-    return [c for c in df.columns if c not in [
-        "cluster_id",
-        "rep_contig",
-        "rep_contig_length",
-        "singleton"
-    ]]
+    return [c for c in df.columns if c not in NON_SAMPLE_COLS]
 
 
 def ensure_int(df, cols):
@@ -64,6 +68,9 @@ def main():
     samples = pd.read_csv(args.samples, sep="\t").set_index("rep_contig")
 
     sample_cols = get_readcount_cols(samples)
+    skipped = [c for c in samples.columns if c in NON_SAMPLE_COLS]
+    log(f"Skipped non-sample columns: {skipped}")
+    log(f"Detected {len(sample_cols)} sample columns")
     samples = ensure_int(samples, sample_cols)
 
     log("Reading breadth table")

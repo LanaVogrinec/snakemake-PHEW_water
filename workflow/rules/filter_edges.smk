@@ -1,6 +1,6 @@
 rule filter_edges:
     input:
-        fasta = RESULTS_DIR + "/merged/viral_contigs.fasta",
+        fasta = RESULTS_DIR + "/merged/viral_contigs_filtered_length.fasta",
         blast = RESULTS_DIR + "/merged/blastn_pairs_sorted_no_self.tsv.gz"
     output:
         pairs = RESULTS_DIR + "/merged/blastn_pairs_sorted_no_self_filtered.tsv",
@@ -12,7 +12,7 @@ rule filter_edges:
         min_af = 0.85
     log:
         logO = "logs/filter_edges/filter_edges.log",
-        logE = "logs/filter_edges/filter_edges.log"
+        logE = "logs/filter_edges/filter_edges.err.log"
     conda:
         "../envs/core_env.yaml"
     shell:

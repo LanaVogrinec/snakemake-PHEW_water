@@ -7,7 +7,8 @@ rule mmseqs2:
         tmpdir       = temp(directory(RESULTS_DIR + "/{sample_ID}/04_{sample_ID}_tmp"))
     params:
         qprefix  = RESULTS_DIR + "/{sample_ID}/04_{sample_ID}_queryDB",
-        rprefix = RESULTS_DIR + "/{sample_ID}/04_{sample_ID}_resultDB"
+        rprefix = RESULTS_DIR + "/{sample_ID}/04_{sample_ID}_resultDB",
+        nr_db   = config["nr_db"]
     log:
         logO = "logs/mmseqs2/{sample_ID}.db.log",
         logE = "logs/mmseqs2/{sample_ID}.db.err.log"
@@ -21,7 +22,7 @@ rule mmseqs2:
 
         mmseqs taxonomy \
           {params.qprefix} \
-          /biodbs/mmseqs2/nr_database/nr.fnaDB \
+          {params.nr_db} \
           {params.rprefix} \
           {output.tmpdir} \
           --threads {threads} --tax-lineage 1 \
