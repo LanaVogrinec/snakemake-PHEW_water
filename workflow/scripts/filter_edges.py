@@ -1,11 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Calculates the average nucleotide identity (ANI) and the aligned fraction (AF) of every
+contig pair from the sorted BLAST table, and keeps the pairs that pass the criteria
+(minimum ANI, and either a minimum aligned fraction of the shorter contig or a minimum
+length of the longest alignment). Writes the pairs that passed the filter and their ANI/AF 
+values and list of edges for clustering.
+"""
+
 import argparse
 import gzip
-from datetime import datetime
-from collections import defaultdict
+from Bio import SeqIO
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
+
+# reads the input and output files and parameters defined in the Snakemake rule
 def parse_args():
     p = argparse.ArgumentParser(description="Compute ANI/AF/maxHSP per canonical contig pair and filter to edges")
     p.add_argument("--blast_sorted_gz", required=True, help="Sorted BLAST TSV.gz with canonical columns A,B prepended")
@@ -18,118 +30,110 @@ def parse_args():
     p.add_argument("--min_af", type=float, default=0.0, help="Minimum aligned fraction if filter_mode=AF")
     return p.parse_args()
 
+# prints a progress message
 def log(msg):
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+    print(f"[INFO] {msg}", flush=True)
 
-def read_fasta_lengths(fasta_path):
-    lengths = {}
-    cur, cur_len = None, 0
-    with open(fasta_path, "r") as f:
+# reads the sorted BLAST table and returns each contig pair with its alignments
+def read_hsps(path):
+    current, hsps = None, []
+    with gzip.open(path, "rt") as f:
         for line in f:
-            line = line.rstrip()
-            if not line:
+            fields = line.rstrip().split("\t")
+            if len(fields) < 10:
                 continue
-            if line.startswith(">"):
-                if cur is not None:
-                    lengths[cur] = cur_len
-                cur = line[1:].split()[0]
-                cur_len = 0
-            else:
-                cur_len += len(line.strip())
-        if cur is not None:
-            lengths[cur] = cur_len
-    return lengths
 
+            pair = (fields[0], fields[1])
+            if pair != current:
+                if hsps:
+                    yield current, hsps
+                current, hsps = pair, []
+
+            hsps.append({
+                "identity": float(fields[4]) / 100.0,
+                "length": int(float(fields[5])),
+                "query": sorted([int(fields[6]), int(fields[7])]),
+                "subject": sorted([int(fields[8]), int(fields[9])]),
+            })
+    if hsps:
+        yield current, hsps
+
+# merges overlapping alignment ranges into non-overlaping ranges per contig pair
 def merge_intervals(intervals):
-    if not intervals:
-        return []
-    intervals = sorted(intervals)
-    merged = [list(intervals[0])]
-    for s, e in intervals[1:]:
-        if s <= merged[-1][1] + 1:
-            merged[-1][1] = max(merged[-1][1], e)
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1][1] = max(merged[-1][1], end)
         else:
-            merged.append([s, e])
+            merged.append([start, end])
     return merged
 
-def intervals_total_len(intervals):
-    return sum(e - s + 1 for s, e in intervals)
+# counts the positions of a contig covered by the merged ranges
+def covered_length(intervals):
+    return sum(end - start + 1 for start, end in merge_intervals(intervals))
 
-def compute_ani(hsps):
-    num = sum(h["len"] * h["pid"] for h in hsps)
-    den = sum(h["len"] for h in hsps)
-    return num / den if den else 0.0
+# calculates ANI, longest alignment and aligned fractions for each contig pair
+def evaluate_pair(contig_a, contig_b, hsps, lengths):
+    total_length = sum(h["length"] for h in hsps)
+    weighted_identity = sum(h["length"] * h["identity"] for h in hsps)
+    ani = (weighted_identity / total_length) * 100.0 if total_length else 0.0
 
-def compute_af(hsps, lenA, lenB):
-    q_int = merge_intervals([h["qcoords"] for h in hsps])
-    s_int = merge_intervals([h["scoords"] for h in hsps])
-    afA = intervals_total_len(q_int) / lenA if lenA > 0 else 0.0
-    afB = intervals_total_len(s_int) / lenB if lenB > 0 else 0.0
-    return afA, afB
+    len_a = lengths.get(contig_a, 0)
+    len_b = lengths.get(contig_b, 0)
+    af_a = covered_length([h["query"] for h in hsps]) / len_a if len_a > 0 else 0.0
+    af_b = covered_length([h["subject"] for h in hsps]) / len_b if len_b > 0 else 0.0
 
-def flush_pair(A, B, hsps, lengths, args, out_pairs_f, out_edges_f):
-    if not hsps:
-        return
-    lenA = lengths.get(A, 0)
-    lenB = lengths.get(B, 0)
-    ani = compute_ani(hsps) * 100.0
-    max_hsp = max(h["len"] for h in hsps)
-    afA, afB = compute_af(hsps, lenA, lenB)
-    min_af = afA if lenA <= lenB else afB
+    return {
+        "ani": ani,
+        "max_hsp": max(h["length"] for h in hsps),
+        "af_a": af_a,
+        "af_b": af_b,
+        "af_min": af_a if len_a <= len_b else af_b,
+        "n_hsps": len(hsps),
+    }
 
-    if ani < args.min_ani:
-        return
-    if args.filter_mode == "HSP" and max_hsp < args.min_hsp_len:
-        return
-    if args.filter_mode == "AF" and min_af < args.min_af:
-        return
+# checks if a contig pair passes the defined parameters
+def passes_filter(pair, args):
+    if pair["ani"] < args.min_ani:
+        return False
+    if args.filter_mode == "HSP":
+        return pair["max_hsp"] >= args.min_hsp_len
+    return pair["af_min"] >= args.min_af
 
-    out_pairs_f.write(
-        "\t".join([A, B, f"{ani:.4f}", str(max_hsp), f"{afA:.6f}", f"{afB:.6f}", f"{min_af:.6f}", str(len(hsps))]) + "\n"
-    )
-    out_edges_f.write(f"{A}\t{B}\n")
+# writes a pair that passed the parameters in a table
+def write_pair(contig_a, contig_b, pair, out_pairs, out_edges):
+    values = [
+        contig_a, contig_b, f"{pair['ani']:.4f}", str(pair["max_hsp"]),
+        f"{pair['af_a']:.6f}", f"{pair['af_b']:.6f}", f"{pair['af_min']:.6f}", str(pair["n_hsps"]),
+    ]
+    out_pairs.write("\t".join(values) + "\n")
+    out_edges.write(f"{contig_a}\t{contig_b}\n")
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
 
 def main():
     args = parse_args()
-    log("Reading contig lengths")
-    lengths = read_fasta_lengths(args.fasta)
 
-    if not (0.0 <= args.min_af <= 1.0):
+    if not 0.0 <= args.min_af <= 1.0:
         raise ValueError("--min_af must be between 0 and 1")
 
+    log("Reading contig lengths")
+    lengths = {rec.id: len(rec.seq) for rec in SeqIO.parse(args.fasta, "fasta")}
+
     log(f"Processing BLAST results: {args.blast_sorted_gz}")
-    with open(args.out_pairs, "w") as out_pairs_f, open(args.out_edges, "w") as out_edges_f:
-        out_pairs_f.write("\t".join(["contig_A","contig_B","ANI_percent","max_hsp_len","AF_A","AF_B","AF_min","num_hsps"]) + "\n")
-        current, hsps = None, []
-
-        with gzip.open(args.blast_sorted_gz, "rt") as f:
-            for line in f:
-                line = line.rstrip()
-                if not line:
-                    continue
-                parts = line.split("\t")
-                if len(parts) < 10:
-                    continue
-
-                A, B = parts[0], parts[1]
-                pident = float(parts[4]) / 100.0
-                alen = int(float(parts[5]))
-                qstart, qend = sorted([int(parts[6]), int(parts[7])])
-                sstart, send = sorted([int(parts[8]), int(parts[9])])
-                pair = (A, B)
-
-                if current is None:
-                    current = pair
-                if pair != current:
-                    flush_pair(current[0], current[1], hsps, lengths, args, out_pairs_f, out_edges_f)
-                    current, hsps = pair, []
-
-                hsps.append({"pid": pident, "len": alen, "qcoords": [qstart, qend], "scoords": [sstart, send]})
-
-        if current is not None:
-            flush_pair(current[0], current[1], hsps, lengths, args, out_pairs_f, out_edges_f)
+    header = ["contig_A", "contig_B", "ANI_percent", "max_hsp_len", "AF_A", "AF_B", "AF_min", "num_hsps"]
+    with open(args.out_pairs, "w") as out_pairs, open(args.out_edges, "w") as out_edges:
+        out_pairs.write("\t".join(header) + "\n")
+        for (contig_a, contig_b), hsps in read_hsps(args.blast_sorted_gz):
+            pair = evaluate_pair(contig_a, contig_b, hsps, lengths)
+            if passes_filter(pair, args):
+                write_pair(contig_a, contig_b, pair, out_pairs, out_edges)
 
     log(f"Finished writing pairs to {args.out_pairs} and edges to {args.out_edges}")
+
 
 if __name__ == "__main__":
     main()

@@ -1,13 +1,24 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Clusters the viral contigs into vOTUs with the Leiden algorithm. The contigs are the nodes
+of a network and the filtered contig pairs (ANI and aligned fraction criteria) are its edges.
+Writes the cluster of every contig and a table with the number of nodes, edges,
+connected components and Leiden clusters.
+"""
+
 import argparse
-from Bio import SeqIO
 import pandas as pd
 import igraph as ig
 import leidenalg as la
-from datetime import datetime
+from Bio import SeqIO
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
+
+# reads the input and output files and parameters defined in the Snakemake rule
 def parse_args():
     p = argparse.ArgumentParser(description="Run Leiden clustering from an edge list and report stats.")
     p.add_argument("--fasta", required=True, help="FASTA with contigs (node list).")
@@ -17,85 +28,71 @@ def parse_args():
     p.add_argument("--resolution", type=float, default=1.0, help="Leiden resolution parameter.")
     return p.parse_args()
 
+# prints a progress message
 def log(msg):
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+    print(f"[INFO] {msg}", flush=True)
+
+# builds a network, there every contig is a node and every pair in the edges file is a connection
+def build_graph(fasta, edges_file):
+    contigs = [rec.id for rec in SeqIO.parse(fasta, "fasta")]
+    node_index = {name: i for i, name in enumerate(contigs)}
+
+    edges_df = pd.read_csv(edges_file, sep="\t", header=None, names=["a", "b"])
+    in_graph = edges_df["a"].isin(node_index) & edges_df["b"].isin(node_index)
+    edges_df = edges_df[in_graph]
+    edges = list(zip(edges_df["a"].map(node_index).tolist(), edges_df["b"].map(node_index).tolist()))
+
+    graph = ig.Graph(n=len(contigs), edges=edges, directed=False)
+    graph.vs["name"] = contigs
+    return graph, int((~in_graph).sum())
+
+# counts the nodes, connections, connected components and Leiden clusters, as well as the number of singletons
+def summarize(graph, partition, n_skipped_edges, resolution):
+    component_sizes = graph.components().sizes()
+    cluster_sizes = [len(c) for c in partition]
+    return {
+        "num_nodes": graph.vcount(),
+        "num_edges": graph.ecount(),
+        "edges_skipped_missing_nodes": n_skipped_edges,
+        "num_connected_components": len(component_sizes),
+        "connected_component_singletons": sum(s == 1 for s in component_sizes),
+        "connected_component_multi": sum(s > 1 for s in component_sizes),
+        "num_leiden_clusters": len(partition),
+        "leiden_singletons": sum(s == 1 for s in cluster_sizes),
+        "leiden_multi": sum(s > 1 for s in cluster_sizes),
+        "leiden_resolution": resolution,
+    }
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
 
 def main():
     args = parse_args()
 
-    log("Reading FASTA and preparing nodes")
-    contigs = [rec.id for rec in SeqIO.parse(args.fasta, "fasta")]
-    node_to_idx = {node: i for i, node in enumerate(contigs)}
-
-    log("Reading edges")
-    edges_df = pd.read_csv(args.edges, sep="\t", header=None, names=["a", "b"])
-    edges = []
-    skipped = 0
-    for a, b in zip(edges_df["a"], edges_df["b"]):
-        if a in node_to_idx and b in node_to_idx:
-            edges.append((node_to_idx[a], node_to_idx[b]))
-        else:
-            skipped += 1
-
-    log("Building graph")
-    g = ig.Graph(n=len(contigs), edges=edges, directed=False)
-    g.vs["name"] = contigs
-
-    log("Calculating connected components")
-    comps = g.components()
-    n_comp = len(comps)
-    comp_sizes = comps.sizes()
-    comp_singletons = sum(1 for s in comp_sizes if s == 1)
-    comp_multi = sum(1 for s in comp_sizes if s > 1)
+    log("Building the graph")
+    graph, n_skipped_edges = build_graph(args.fasta, args.edges)
 
     log("Running Leiden clustering")
     partition = la.find_partition(
-        g,
+        graph,
         la.RBConfigurationVertexPartition,
-        resolution_parameter=args.resolution
+        resolution_parameter=args.resolution,
     )
-    n_leiden = len(partition)
-    leiden_sizes = [len(c) for c in partition]
-    leiden_singletons = sum(1 for s in leiden_sizes if s == 1)
-    leiden_multi = sum(1 for s in leiden_sizes if s > 1)
 
     log(f"Writing clusters to {args.clusters}")
     with open(args.clusters, "w") as out:
         out.write("contig_id\tcluster_id\n")
-        for cid, community in enumerate(partition, start=1):
-            cluster_name = f"cluster_{cid}"
-            for vid in community:
-                out.write(f"{g.vs[vid]['name']}\t{cluster_name}\n")
+        for cluster_number, members in enumerate(partition, start=1):
+            for vertex in members:
+                out.write(f"{graph.vs[vertex]['name']}\tcluster_{cluster_number}\n")
 
     log(f"Writing stats to {args.stats}")
-    with open(args.stats, "w") as out:
-        out.write("\t".join([
-            "num_nodes",
-            "num_edges",
-            "edges_skipped_missing_nodes",
-            "num_connected_components",
-            "connected_component_singletons",
-            "connected_component_multi",
-            "num_leiden_clusters",
-            "leiden_singletons",
-            "leiden_multi",
-            "leiden_resolution"
-        ]) + "\n")
+    stats = summarize(graph, partition, n_skipped_edges, args.resolution)
+    pd.DataFrame([stats]).to_csv(args.stats, sep="\t", index=False)
+    log("Done")
 
-        out.write("\t".join(map(str, [
-            g.vcount(),
-            g.ecount(),
-            skipped,
-            n_comp,
-            comp_singletons,
-            comp_multi,
-            n_leiden,
-            leiden_singletons,
-            leiden_multi,
-            args.resolution
-        ])) + "\n")
-
-    log("Finished Leiden clustering script")
 
 if __name__ == "__main__":
     main()

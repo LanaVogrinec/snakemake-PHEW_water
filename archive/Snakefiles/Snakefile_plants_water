@@ -1,0 +1,72 @@
+# Main entrypoint of the workflow.
+# Please follow the best practices:
+# https://snakemake.readthedocs.io/en/stable/snakefiles/best_practices.html
+
+# conda activate snakemake
+# snakemake -n (dry run)
+# snakemake --use-conda --cores 60 -k -p
+
+import os
+import pandas as pd
+
+configfile: "config/config.yaml"
+
+samples = pd.read_table(config["samples"])
+nkis = pd.read_table(config["nkis"])
+carryover = pd.read_table(config["carryovers"])
+
+sample_ids = samples["samples"].tolist()
+nki_ids = nkis["samples"].tolist()
+carry_ids = carryover["samples"].tolist()
+
+RESULTS_DIR = "results"
+
+rule all:
+    input:
+        RESULTS_DIR + "/merged/plants_water/tpm_long.tsv",
+        RESULTS_DIR + "/merged/plants_water/presence_absence_long.tsv"
+
+
+##### Modules #####
+#include: "rules/trimmomatic.smk"
+#include: "rules/cutadapt.smk"
+#include: "rules/spades.smk"
+#include: "rules/mmseqs2.smk"
+#include: "rules/mmseqs2_tsv.smk"
+#include: "rules/rename_contigs.smk"
+#include: "rules/merge_contigs.smk"
+#include: "rules/merge_taxonomy.smk"
+#include: "rules/extract_viral_contigs.smk"
+#include: "rules/filter_viral_contigs_length.smk"
+#include: "rules/blast.smk"
+#include: "rules/sort_remove_self.smk"
+#include: "rules/filter_edges.smk"
+#include: "rules/clustering.smk"
+#include: "rules/merge_taxonomy_clusters.smk"
+#include: "rules/dehybridize_clusters.smk"
+#include: "rules/select_reps.smk"
+#include: "rules/bbmap_to_reps.smk"
+#include: "rules/coverm.smk"
+#include: "rules/merge_reads_controls.smk"
+#include: "rules/merge_reads_samples.smk"
+#include: "rules/remove_control_reads.smk"
+#include: "rules/calculate_breadth.smk"
+#include: "rules/merge_breadth.smk"
+#include: "rules/filter_reads.smk"
+#include: "rules/calculate_tpm.smk"
+
+
+### Map to mixed clusters plant-water ###
+include: "rules/bbmap_to_reps_plants_water.smk"
+include: "rules/coverm_plants_water.smk"
+include: "rules/merge_reads_samples_plants_water.smk"
+include: "rules/calculate_breadth_plants_water.smk"
+include: "rules/merge_breadth_plants_water.smk"
+include: "rules/filter_reads_plants_water.smk"
+include: "rules/calculate_tpm_plants_water.smk"
+
+
+
+
+
+

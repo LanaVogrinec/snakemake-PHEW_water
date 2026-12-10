@@ -1,6 +1,4 @@
 # Main entrypoint of the workflow.
-# Please follow the best practices:
-# https://snakemake.readthedocs.io/en/stable/snakefiles/best_practices.html
 
 # conda activate snakemake
 # snakemake -n (dry run)
@@ -9,16 +7,20 @@
 import os
 import pandas as pd
 
+# defines the config file
 configfile: "config/config.yaml"
 
+# reads the lists of samples, negative controls and carry-over controls
 samples = pd.read_table(config["samples"])
 nkis = pd.read_table(config["nkis"])
 carryover = pd.read_table(config["carryovers"])
 
+# gets the sample IDs of each list
 sample_ids = samples["samples"].tolist()
 nki_ids = nkis["samples"].tolist()
 carry_ids = carryover["samples"].tolist()
 
+# results directory
 RESULTS_DIR = "results"
 
 rule all:
@@ -27,7 +29,7 @@ rule all:
         RESULTS_DIR + "/merged/presence_absence_long.tsv"
 
 
-##### Modules #####
+##### Rules #####
 include: "rules/trimmomatic.smk"
 include: "rules/cutadapt.smk"
 include: "rules/spades.smk"
@@ -54,8 +56,3 @@ include: "rules/calculate_breadth.smk"
 include: "rules/merge_breadth.smk"
 include: "rules/filter_reads.smk"
 include: "rules/calculate_tpm.smk"
-
-
-
-
-

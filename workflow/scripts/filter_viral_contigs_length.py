@@ -1,58 +1,64 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Removes viral contigs that are shorter than the minimum defined length and 
+writes the remaining contigs to a new FASTA file.
+"""
+
 import argparse
-from datetime import datetime
+import pandas as pd
 from Bio import SeqIO
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
 
+# reads the input and ouput files and parameters defined in the Snakemake rule
 def parse_args():
     p = argparse.ArgumentParser(description="Keep only viral contigs of at least a minimum length")
     p.add_argument("--fasta", required=True, help="Input FASTA with viral contigs")
     p.add_argument("--out-fasta", required=True, help="Output FASTA with contigs >= min length")
     p.add_argument("--stats", required=True, help="Output TSV with counts")
-    p.add_argument("--min-len", type=int, required=True)
+    p.add_argument("--min-len", type=int, required=True, help="Minimum contig length in nucleotides")
     return p.parse_args()
 
-
+# prints a progress message
 def log(msg):
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+    print(f"[INFO] {msg}", flush=True)
 
+# removes contigs that are shorter than the required length and counts the number of contigs before and after filtering
+def filter_by_length(fasta, out_fasta, min_len):
+    n_in = n_kept = 0
+    with open(out_fasta, "w") as out:
+        for rec in SeqIO.parse(fasta, "fasta"):
+            n_in += 1
+            if len(rec.seq) >= min_len:
+                SeqIO.write(rec, out, "fasta")
+                n_kept += 1
+
+    return {
+        "min_length": min_len,
+        "contigs_input": n_in,
+        "contigs_kept": n_kept,
+        "contigs_removed": n_in - n_kept,
+    }
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
 
 def main():
     args = parse_args()
-    log(f"Minimum length cutoff: {args.min_len} nt")
 
-    n_in = 0
-    n_kept = 0
-    bp_in = 0
-    bp_kept = 0
+    log(f"Keeping contigs of at least {args.min_len} nt from {args.fasta}")
+    stats = filter_by_length(args.fasta, args.out_fasta, args.min_len)
 
-    with open(args.out_fasta, "w") as out_fa:
-        for rec in SeqIO.parse(args.fasta, "fasta"):
-            n_in += 1
-            length = len(rec.seq)
-            bp_in += length
-            if length >= args.min_len:
-                SeqIO.write(rec, out_fa, "fasta")
-                n_kept += 1
-                bp_kept += length
+    for metric, value in stats.items():
+        log(f"{metric}: {value}")
 
-    n_removed = n_in - n_kept
-    log(f"Contigs in: {n_in}")
-    log(f"Contigs kept (>= {args.min_len} nt): {n_kept}")
-    log(f"Contigs removed: {n_removed}")
-
-    with open(args.stats, "w") as fh:
-        fh.write("metric\tvalue\n")
-        fh.write(f"min_length\t{args.min_len}\n")
-        fh.write(f"contigs_input\t{n_in}\n")
-        fh.write(f"contigs_kept\t{n_kept}\n")
-        fh.write(f"contigs_removed\t{n_removed}\n")
-        fh.write(f"bases_input\t{bp_in}\n")
-        fh.write(f"bases_kept\t{bp_kept}\n")
-
-    log("Done.")
+    pd.DataFrame({"metric": list(stats), "value": list(stats.values())}).to_csv(args.stats, sep="\t", index=False)
 
 
 if __name__ == "__main__":

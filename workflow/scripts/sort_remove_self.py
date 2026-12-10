@@ -1,60 +1,73 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Prepares the all-vs-all BLAST table for the ANI and aligned fraction calculation. Removes
+hits of a contig against itself, puts every contig pair in one fixed order and sorts the table by pair.
+"""
+
 import argparse
 import gzip
-import sys
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
+
+# reads input and output files defined in the Snakemake rule
 def parse_args():
-    p = argparse.ArgumentParser(
-        description="Remove self-hits, canonicalize BLAST pairs, and sort for ANI/AF calculation"
-    )
+    p = argparse.ArgumentParser(description="Remove self-hits, canonicalize BLAST pairs, and sort for ANI/AF calculation")
     p.add_argument("--input", required=True, help="Input BLAST TSV")
     p.add_argument("--output", required=True, help="Output sorted TSV.gz")
     return p.parse_args()
 
+# prints a progress message
 def log(msg):
     print(f"[INFO] {msg}", flush=True)
 
+# puts BLAST hits in fixed order, with the two contigs of a pair sorted by name
+def canonicalize_hit(fields):
+    query, subject = fields[0], fields[1]
+    contig_a, contig_b = sorted([query, subject])
+
+    if query != contig_a and len(fields) >= 8:
+        fields[0], fields[1] = subject, query
+        fields[4], fields[5], fields[6], fields[7] = fields[6], fields[7], fields[4], fields[5]
+
+    return contig_a, contig_b, fields
+
+# reads the BLAST talbe, removes self hits and puts every other hit in a fixed order
+def read_hits(path):
+    records = []
+    with open(path) as f:
+        for line_number, line in enumerate(f, 1):
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 2:
+                log(f"WARNING: skipping malformed line {line_number}")
+                continue
+            if fields[0] == fields[1]:
+                continue
+            records.append(canonicalize_hit(fields))
+    return records
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
+
 def main():
     args = parse_args()
-    log(f"Reading input BLAST TSV from {args.input}")
 
-    records = []
+    log(f"Reading BLAST table: {args.input}")
+    records = read_hits(args.input)
+    log(f"Hits kept after removing self-hits: {len(records)}")
 
-    with open(args.input, "r") as fin:
-        for i, line in enumerate(fin, 1):
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) < 2:
-                log(f"[WARN] Skipping malformed line {i}")
-                continue
+    records.sort(key=lambda r: (r[0], r[1]))
 
-            q, s = parts[0], parts[1]
+    log(f"Writing sorted table: {args.output}")
+    with gzip.open(args.output, "wt") as out:
+        for contig_a, contig_b, fields in records:
+            out.write("\t".join([contig_a, contig_b] + fields) + "\n")
 
-            if q == s:
-                continue
-
-            a, b = sorted([q, s])
-
-            # If the original query is the second name (b), swap query/subject
-            # IDs and their coordinates so that qstart/qend always belong to a
-            # and sstart/send always belong to b
-            if q != a and len(parts) >= 8:
-                parts[0], parts[1] = parts[1], parts[0]
-                parts[4], parts[5], parts[6], parts[7] = parts[6], parts[7], parts[4], parts[5]
-
-            records.append((a, b, parts))
-
-    log(f"Total valid pairs collected: {len(records)}")
-    log("Sorting canonical pairs")
-    records.sort(key=lambda x: (x[0], x[1]))
-
-    log(f"Writing sorted output to {args.output}")
-    with gzip.open(args.output, "wt") as fout:
-        for a, b, parts in records:
-            fout.write("\t".join([a, b] + parts) + "\n")
-
-    log("Done.")
 
 if __name__ == "__main__":
     main()

@@ -2,5 +2,6 @@ results/**
 resources/**
 logs/**
 ref/**
+workflow/rules/mapping_to_plants_water_clusters/
 .snakemake
 .snakemake/**

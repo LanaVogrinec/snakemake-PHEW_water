@@ -1,27 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Selects the longest contig of every vOTU as its representative and attaches the
+taxonomy of the representative.
+vOTU = cluster.
+"""
+
 import argparse
 import pandas as pd
 from Bio import SeqIO
-from Bio.SeqRecord import SeqRecord
 
-
-def parse_args():
-    p = argparse.ArgumentParser(description="Select longest representative contig per cluster")
-    p.add_argument("--fasta", required=True)
-    p.add_argument("--clusters", required=True)
-    p.add_argument("--taxonomy", required=True,
-                   help="clusters_with_taxonomy.tsv -- per-contig taxonomy, matched on contig_id")
-    p.add_argument("--reps-fasta", required=True)
-    p.add_argument("--reps-tsv", required=True)
-    p.add_argument("--stats", required=True)
-    return p.parse_args()
-
-
-def log(msg):
-    print(f"[INFO] {msg}", flush=True)
-
+# -----------------------------
+# PARAMETERS
+# -----------------------------
 
 TAXONOMY_COLS = [
     "contig_id",
@@ -35,78 +27,84 @@ TAXONOMY_COLS = [
     "lineage",
 ]
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
+
+# reads input and output files defined in the Snakemake rule
+def parse_args():
+    p = argparse.ArgumentParser(description="Select longest representative contig per cluster")
+    p.add_argument("--fasta", required=True, help="FASTA with the filtered viral contigs")
+    p.add_argument("--clusters", required=True, help="Final (non-hybrid) clusters: contig_id, cluster_id")
+    p.add_argument("--taxonomy", required=True, help="clusters_with_taxonomy.tsv, matched on contig_id")
+    p.add_argument("--reps-fasta", required=True, help="Output FASTA with the representatives")
+    p.add_argument("--reps-tsv", required=True, help="Output table of the representatives")
+    p.add_argument("--stats", required=True, help="Output TSV with summary counts")
+    return p.parse_args()
+
+# prints a progress message
+def log(msg):
+    print(f"[INFO] {msg}", flush=True)
+
+# selects the longest contig of each vOTU as the representative, adds vOTU size and singleton flag
+def select_longest_contigs(clusters, seqs):
+    if not {"contig_id", "cluster_id"}.issubset(clusters.columns):
+        raise ValueError("Missing contig_id or cluster_id")
+
+    clusters["cluster_size"] = clusters.groupby("cluster_id")["contig_id"].transform("size")
+    clusters["singleton"] = (clusters["cluster_size"] == 1).astype(int)
+    clusters["length"] = clusters["contig_id"].map(lambda c: len(seqs[c].seq) if c in seqs else 0)
+
+    clusters = clusters[clusters["length"] > 0].sort_values("length", ascending=False)
+    reps = clusters.loc[clusters.groupby("cluster_id")["length"].idxmax()].copy()
+    reps["rep_contig"] = reps["contig_id"]
+
+    columns = ["rep_contig", "contig_id", "cluster_id", "length", "cluster_size", "singleton"]
+    return reps[columns].rename(columns={"length": "rep_contig_length"})
+
+# reads the taxonomy table
+def load_taxonomy(path):
+    taxonomy = pd.read_csv(path, sep="\t")
+    missing = set(TAXONOMY_COLS) - set(taxonomy.columns)
+    if missing:
+        raise ValueError(f"Taxonomy file is missing expected columns: {missing}")
+    return taxonomy[TAXONOMY_COLS].drop_duplicates(subset="contig_id")
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
 
 def main():
     args = parse_args()
 
-    log("Reading cluster table")
-    df = pd.read_csv(args.clusters, sep="\t")
-
-    if not {"contig_id", "cluster_id"}.issubset(df.columns):
-        raise ValueError("Missing contig_id or cluster_id")
-
-    # singleton status from the FINAL (non-hybrid) clusters
-    df["cluster_size"] = df.groupby("cluster_id")["contig_id"].transform("size")
-    df["singleton"] = (df["cluster_size"] == 1).astype(int)
-
-    log("Loading FASTA")
+    log("Reading clusters and contigs")
+    clusters = pd.read_csv(args.clusters, sep="\t")
     seqs = {r.id: r for r in SeqIO.parse(args.fasta, "fasta")}
 
-    df["length"] = df["contig_id"].map(lambda x: len(seqs[x].seq) if x in seqs else 0)
-    df = df[df["length"] > 0].copy()
+    log("Selecting the longest contig of each cluster")
+    reps = select_longest_contigs(clusters, seqs)
 
-    log("Selecting longest contig per cluster")
-
-    # keep all columns explicitly so nothing is dropped
-    df = df.sort_values("length", ascending=False)
-    reps = df.loc[df.groupby("cluster_id")["length"].idxmax()].copy()
-
-    # build final representative ID
-    reps["rep_contig"] = reps["contig_id"] + "_" + reps["cluster_id"]
-
-    # reorder columns
-    reps_df = reps[["rep_contig", "contig_id", "cluster_id", "length", "cluster_size", "singleton"]].rename(
-        columns={"length": "rep_contig_length"}
-    )
-
-    log("Reading taxonomy table")
-    tax = pd.read_csv(args.taxonomy, sep="\t")
-    missing_cols = set(TAXONOMY_COLS) - set(tax.columns)
-    if missing_cols:
-        raise ValueError(f"Taxonomy file is missing expected columns: {missing_cols}")
-    tax = tax[TAXONOMY_COLS].drop_duplicates(subset="contig_id")
-
-    log("Attaching taxonomy to representatives (matched on contig_id)")
-    reps_df = reps_df.merge(tax, on="contig_id", how="left")
-
-    n_missing = reps_df["lineage"].isna().sum()
+    log("Attaching taxonomy to the representatives")
+    reps = reps.merge(load_taxonomy(args.taxonomy), on="contig_id", how="left")
+    n_missing = int(reps["lineage"].isna().sum())
     if n_missing:
-        log(f"WARNING: {n_missing} of {len(reps_df)} representatives have no taxonomy match "
-            f"in {args.taxonomy} (kept, with empty taxonomy fields)")
-    else:
-        log(f"All {len(reps_df)} representatives matched to a taxonomy row")
+        log(f"WARNING: {n_missing} of {len(reps)} representatives have no taxonomy match (kept, with empty taxonomy fields)")
 
-    log("Writing TSV")
-    reps_df.to_csv(args.reps_tsv, sep="\t", index=False)
+    reps.to_csv(args.reps_tsv, sep="\t", index=False)
 
-    log("Writing FASTA")
-    with open(args.reps_fasta, "w") as out:
-        for _, row in reps_df.iterrows():
-            rec = seqs[row["contig_id"]]
-            new_id = row["rep_contig"]
-            SeqIO.write(
-                SeqRecord(rec.seq, id=new_id, name=new_id, description=""),
-                out,
-                "fasta"
-            )
+    records = [seqs[contig_id] for contig_id in reps["contig_id"]]
+    for rec in records:
+        rec.name = rec.id
+        rec.description = ""
+    SeqIO.write(records, args.reps_fasta, "fasta")
 
-    log("Writing stats")
-    with open(args.stats, "w") as f:
-        f.write("metric\tvalue\n")
-        f.write(f"total_clusters\t{reps_df['cluster_id'].nunique()}\n")
-        f.write(f"representatives_missing_taxonomy\t{n_missing}\n")
-        f.write(f"singleton_clusters\t{int(reps_df['singleton'].sum())}\n")
-        f.write(f"non_singleton_clusters\t{int((reps_df['singleton'] == 0).sum())}\n")
+    stats = pd.DataFrame({
+        "metric": ["total_clusters", "representatives_missing_taxonomy", "singleton_clusters", "non_singleton_clusters"],
+        "value": [reps["cluster_id"].nunique(), n_missing, int(reps["singleton"].sum()), int((reps["singleton"] == 0).sum())],
+    })
+    stats.to_csv(args.stats, sep="\t", index=False)
+    log("Done")
 
 
 if __name__ == "__main__":

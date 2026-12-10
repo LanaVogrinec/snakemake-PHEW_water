@@ -2,7 +2,7 @@ rule remove_control_reads:
     input:
         samples = RESULTS_DIR + "/merged/reps_read_counts_samples.tsv",
         carryover = RESULTS_DIR + "/merged/reps_read_counts_carry-over.tsv",
-        mapping = RESULTS_DIR + "/merged/carry-over_matches.tsv"
+        mapping = "config/carry-over_matches.tsv"
     output:
         cleaned = RESULTS_DIR + "/merged/reps_read_counts_samples_no_carryover.tsv"
     log:

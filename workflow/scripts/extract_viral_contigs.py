@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+"""
+Extracts the contigs classified as viruses from the merged contig FASTA. A contig is 
+defined as viral if the first rank of its MMseqs2 lineage is "Viruses".
+"""
+
 import argparse
 import pandas as pd
 from Bio import SeqIO
-from datetime import datetime
 
+# -----------------------------
+# FUNCTIONS
+# -----------------------------
+
+# reads the input and output files defined in the Snakemake rule
 def parse_args():
     p = argparse.ArgumentParser(description="Extract contigs classified as Viruses from merged FASTA based on taxonomy")
     p.add_argument("--fasta", required=True, help="Input merged FASTA file with renamed contigs")
@@ -13,30 +22,34 @@ def parse_args():
     p.add_argument("--output", required=True, help="Output FASTA file with only viral contigs")
     return p.parse_args()
 
+# prints a progress message
 def log(msg):
-    print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}", flush=True)
+    print(f"[INFO] {msg}", flush=True)
+
+# reads the taxonomy table and returns ids of contigs classified as viral
+def get_viral_contig_ids(taxonomy_file):
+    taxonomy = pd.read_csv(taxonomy_file, sep="\t", header=None, dtype=str)
+    taxonomy.columns = ["contig", "tax_id", "rank", "name", "retained", "assigned", "label_match", "support", "lineage"]
+    domain = taxonomy["lineage"].str.split(";").str[0].str.replace(r"^[-_]+", "", regex=True)
+    log(f"Contigs with lineage: {len(taxonomy)}")
+    return set(taxonomy.loc[domain == "Viruses", "contig"])
+
+
+# -----------------------------
+# MAIN
+# -----------------------------
 
 def main():
     args = parse_args()
-    log(f"Reading taxonomy table: {args.taxonomy}")
-    df = pd.read_csv(args.taxonomy, sep="\t", header=None, dtype=str)
 
-    df = df[df.apply(lambda row: len(row) == 9, axis=1)].copy()
-    df.columns = ["contig", "tax_id", "rank", "name", "retained", "assigned", "label_match", "support", "lineage"]
+    log(f"Reading taxonomy: {args.taxonomy}")
+    viral_ids = get_viral_contig_ids(args.taxonomy)
+    log(f"Contigs classified as 'Viruses': {len(viral_ids)}")
 
-    df["domain"] = df["lineage"].str.split(";").str[0].str.replace(r"^[-_]+", "", regex=True)
-    viral_ids = set(df[df["domain"] == "Viruses"]["contig"])
+    records = (rec for rec in SeqIO.parse(args.fasta, "fasta") if rec.id in viral_ids)
+    n_written = SeqIO.write(records, args.output, "fasta")
+    log(f"Viral contigs written to {args.output}: {n_written}")
 
-    log(f"Contigs with lineage: {len(df)}, classified as 'Viruses': {len(viral_ids)}")
-
-    count_written = 0
-    with open(args.output, "w") as out_fasta:
-        for record in SeqIO.parse(args.fasta, "fasta"):
-            if record.id in viral_ids:
-                SeqIO.write(record, out_fasta, "fasta")
-                count_written += 1
-
-    log(f"Total contigs written to output: {count_written}")
 
 if __name__ == "__main__":
     main()
