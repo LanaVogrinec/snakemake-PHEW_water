@@ -4,7 +4,7 @@ Scripts that produce the results and tables of the paper. Each script reads its 
 
 Python 3 packages: `pandas`, `numpy`, `scipy`, `scikit-learn`, `statsmodels`, `openpyxl`. R packages: `vegan`, `DESeq2`, `MASS`, `indicspecies`, `permute`, `readxl`, `readr`, `dplyr`, `tidyr`, `purrr`, `tibble`.
 
-| Folder | Script | What it does | Figures | Tables |
+| Folder | Script | Description | Figures | Tables |
 |---|---|---|---|---|
 | `chapter_1` | `extract_unique_lineages_from_the_taxonomy_file.py` | Splits the lineage of every vOTU into taxonomic ranks | – | 2a |
 |  | `calculate_vOTU_richness_Shannon_diversity.py` | vOTU richness and Shannon diversity per sample | 2a, 2b | – |
