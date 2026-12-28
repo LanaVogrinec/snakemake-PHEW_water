@@ -2,7 +2,7 @@
 
 Code for the analysis of river and wastewater viromes described in:
 
-> *A seasonally dynamic river virome is continuously shaped by wastewater input.* Authors: Lana Vogrinec, Maja Ferle, éiva Lengar, äpela ErËulj, Katarina BaËnik, Marjetka Levstek, Ion GutiÈrrez-Aguirre, Carolyn M. Malmstrom, Denis Kutnjak
+> *A seasonally dynamic river virome is continuously shaped by wastewater input.* Authors: Lana Vogrinec, Maja Ferle, ≈Ωiva Lengar, ≈†pela Er√®ulj, Katarina Ba√®nik, Marjetka Levstek, Ion Guti√©rrez-Aguirre, Carolyn M. Malmstrom, Denis Kutnjak
 
 The repository contains (1) a Snakemake workflow starting from raw sequencing reads and producing a table of viral operational taxonomic units (vOTUs) and their per-sample abundances, (2) the analysis scripts that produce the results and tables of the paper, and (3) the scripts used to create the figures.
 
@@ -99,5 +99,5 @@ All samples together:
 
 ## Citation
 
-If you use this code, please cite the paper above.
+If you use this code, please cite this repository (see: CITATION.cff). The associated paper is currently in preparation. 
 
