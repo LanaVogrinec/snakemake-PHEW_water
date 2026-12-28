@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Snakemake pipeline for the analysis of river and wastewater viromes"
+version: "1.0.0"
+date-released: 2026-12-28
+license: "MIT"
+repository-code: "https://github.com/LanaVogrinec/snakemake-PHEW_water"
+authors:
+  - family-names: "Vogrinec"
+    given-names: "Lana"
+    orcid: "https://orcid.org/0009-0007-0373-6864"
+    affiliation: "National Institute of Biology, Slovenia"
